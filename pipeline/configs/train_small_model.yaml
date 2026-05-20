@@ -1,0 +1,48 @@
+### Qwen3-0.8B 异常检测小模型 - LLaMA-Factory 训练配置 ###
+
+### 模型
+model_name_or_path: Qwen/Qwen3.5-0.8B
+trust_remote_code: true
+
+### 训练方法
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 16               # 0
+lora_alpha: 64
+lora_dropout: 0.05
+lora_target: all  # 1
+
+### 数据集（需要在 LLaMA-Factory 的 dataset_info.json 中注册）
+dataset: flight_anomaly_detection_small
+eval_dataset: flight_anomaly_detection_small_val
+template: qwen3
+cutoff_len: 2048
+preprocessing_num_workers: 8
+
+
+### 训练超参
+num_train_epochs: 3               # 2 
+per_device_train_batch_size: 8    # 3
+gradient_accumulation_steps: 2    # 4
+learning_rate: 1.0e-4
+lr_scheduler_type: cosine
+warmup_ratio: 0.1
+weight_decay: 0.01
+max_grad_norm: 1.0
+bf16: true
+
+### 评估
+per_device_eval_batch_size: 8
+eval_strategy: steps
+eval_steps: 100
+metric_for_best_model: eval_loss
+
+### 日志 & 保存
+logging_steps: 10
+save_steps: 200
+save_total_limit: 3
+output_dir: ./saves/qwen3.5_0.8b_anomaly_detection_2
+
+### 其他
+report_to: tensorboard

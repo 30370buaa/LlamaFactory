@@ -1,0 +1,123 @@
+# 异常检测规则配置
+# 甲方新增异常类型只需在此文件添加条目
+# 规则引擎会自动解析并用于数据标注
+
+# 全局前置条件：必须同时满足才进入应急判断
+preconditions:
+  - field: 场高
+    op: ">"
+    value: 5
+  - field: 指示空速
+    op: ">"
+    ref_field: 抬前轮速度  # 动态阈值，引用另一列
+  - field: 转速
+    op: ">="
+    value: 1000
+
+# 应急优先级（从高到低）
+priority:
+  - attitude_overlimit
+  - engine_stop
+  - gps_failure
+  - datalink_lost
+  - out_of_boundary
+
+# 异常规则定义
+rules:
+  attitude_overlimit:
+    description: "姿态超限应急"
+    action: "立即开伞回收"
+    conditions:
+      - field: 俯仰角
+        op: "<="
+        value: -35
+      - field: 俯仰角
+        op: ">="
+        value: 45
+      - field: 滚转角
+        op: "abs_gte"
+        value: 55
+    logic: "any"           # 任一条件满足即触发
+    duration_steps: 25     # 持续0.5秒 (采样间隔~20ms)
+    severity: "critical"
+
+  engine_stop:
+    description: "发动机停车应急"
+    action: "根据场高和回收阶段决定处置方式"
+    conditions:
+      - field: 场高
+        op: ">"
+        value: 5
+      - field: 指示空速
+        op: ">"
+        value: 80
+      - field: 转速
+        op: "<"
+        value: 1000
+    logic: "all"           # 所有条件同时满足
+    duration_steps: 5
+    severity: "critical"
+    sub_rules:
+      - condition: "场高 < 150"
+        action: "横向切直飞，纵向切不定高，后续手动控制"
+      - condition: "场高 >= 150"
+        action: "横向切程控，纵向切不定高，收到导航开伞标志后执行开伞，触地后抛伞"
+
+  gps_failure:
+    description: "北斗失效应急"
+    action: "横纵向切程控，马力切转速闭环"
+    conditions:
+      - field: 卫星定位状态
+        op: "not_in"
+        value: [119, 97]   # 非正常定位状态
+    logic: "all"
+    duration_steps: 15000  # 5分钟 (5*60/0.02)
+    severity: "warning"
+    sub_rules:
+      - condition: "转速 >= 1000 且 数据链正常"
+        action: "横纵向切程控，马力切转速闭环"
+      - condition: "转速 < 1000"
+        action: "横纵向切程控，进伞降回收航线"
+
+  # === 以下为数据中暂无的异常类型，预留配置 ===
+  # datalink_lost:
+  #   description: "数据链失锁应急"
+  #   conditions:
+  #     - field: 数据链状态
+  #       op: "=="
+  #       value: 0
+  #   logic: "all"
+  #   duration_steps: 250  # 5秒
+  #   severity: "warning"
+
+# 传感器列选择配置
+feature_columns:
+  # 核心列（直接参与触发条件判断）
+  core:
+    - 俯仰角
+    - 滚转角
+    - 航向角
+    - 指示空速
+    - 地速
+    - 场高
+    - 海拔高度
+    - 转速
+    - 卫星定位状态
+    - 北斗定位星数
+    - 抬前轮速度
+    - 发动机模式
+
+  # 辅助列（帮助模型捕捉异常前兆）
+  auxiliary:
+    - 俯仰角速率
+    - 滚转角速率
+    - 航向角速率
+    - 机载主电压
+    - 机载主电流
+    - 空速给定
+
+# 滑动窗口默认参数
+window:
+  size: 500       # 窗口大小（步数），约10秒
+  shift: 50       # 滑动步长（步数），约1秒
+  min_anomaly_ratio: 0.1  # 窗口内异常帧占比超过此值才标为异常
