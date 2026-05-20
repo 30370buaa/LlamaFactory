@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import torch
+from tqdm import tqdm
 from transformers import Seq2SeqTrainer
 from typing_extensions import override
 
@@ -74,6 +75,19 @@ class CustomSeq2SeqTrainer(Seq2SeqTrainer):
 
             self.accelerator.clip_grad_norm_ = MethodType(clip_grad_norm_old_version, self.accelerator)
             self.add_callback(BAdamCallback)
+
+    @override
+    def training_step(self, model: "torch.nn.Module", inputs: Dict[str, "torch.Tensor"], num_items_in_batch: Optional[int] = None) -> "torch.Tensor":
+        if self.is_local_process_zero() and self.state.global_step != getattr(self, "_last_logged_step", -1):
+            input_ids = inputs.get("input_ids")
+            if input_ids is not None:
+                self._last_logged_step = self.state.global_step
+                decoded_inputs = self.processing_class.batch_decode(input_ids, skip_special_tokens=True)
+                for i, text in enumerate(decoded_inputs):
+                    text_clean = text.replace("\n", " ")
+                    tqdm.write(f"[step {self.state.global_step}] input[{i}]: {text_clean}")
+
+        return super().training_step(model, inputs, num_items_in_batch)
 
     @override
     def create_optimizer(self) -> "torch.optim.Optimizer":
